@@ -1,0 +1,67 @@
+# Makefile for CalculiX — Linux with PaStiX + CUDA (GPU-accelerated)
+# Placeholders (__XYZ__) are substituted by the build script at build time.
+
+AR ?= ar
+FC ?= gfortran
+CC ?= gcc
+
+# Compiler flags
+CFLAGS = -Wall -O3 -fopenmp -fpic \
+         -I __PASTIX_INCLUDE__ -I __PARSEC_INCLUDE__ \
+         -I __HWLOC_INCLUDE__ -I __SCOTCH_INCLUDE__ \
+         -I __OPENBLAS_INCLUDE__ \
+         -DARCH=Linux -DMATRIXSTORAGE -DINTSIZE64 \
+         -DPASTIX -DPASTIX_FP32 -DPASTIX_GPU -DNETWORKOUT -DUSE_MT=1
+
+FFLAGS = -Wall -O3 -fopenmp -fpic -fdefault-integer-8 -I __PASTIX_INCLUDE__
+
+.c.o :
+	$(CC) $(CFLAGS) -c $<
+.f.o :
+	$(FC) $(FFLAGS) -c $<
+
+include Makefile.inc
+
+VERSION ?= 2.23
+SCCXMAIN = ccx_$(VERSION).c
+
+OCCXF = $(SCCXF:.f=.o)
+OCCXC = $(SCCXC:.c=.o)
+OCCXMAIN = $(SCCXMAIN:.c=.o)
+
+# PaStiX static libraries (used as both prerequisites and link arguments)
+PASTIX_STATIC_LIBS = \
+    __PASTIX_LIB_DIR__/libpastix.a \
+    __PASTIX_LIB_DIR__/libspm.a \
+    __PASTIX_LIB_DIR__/libpastix_parsec.a \
+    __PASTIX_LIB_DIR__/libpastix_kernels.a \
+    __PASTIX_LIB_DIR__/libpastix_kernels_cuda.a \
+    __OPENBLAS_LIB_DIR__/libopenblas.a \
+    __OPENBLAS_LIB_DIR__/liblapacke.a \
+    __SCOTCH_LIB_DIR__/libscotch.a \
+    __SCOTCH_LIB_DIR__/libscotcherrexit.a \
+    __HWLOC_LIB_DIR__/libhwloc.a
+
+# Dynamic/system linker flags
+PASTIX_LINK_FLAGS = \
+    __PARSEC_LIB_DIR__/libparsec.so \
+    __CUDA_LIB_DIR__/libcudart.so \
+    __CUDA_LIB_DIR__/libcublas.so \
+    __CUDA_LIB_DIR__/libcublasLt.so \
+    /usr/lib/x86_64-linux-gnu/libstdc++.so.6 \
+    /usr/lib/x86_64-linux-gnu/libgomp.so.1 \
+    -L __HWLOC_LIB_DIR__ -lhwloc \
+    -lpthread -lm -ldl -lrt -lz -lc /lib/x86_64-linux-gnu/libnvidia-ml.so.1
+
+LIBS = $(PASTIX_STATIC_LIBS) $(PASTIX_LINK_FLAGS)
+
+# Target
+ccx_$(VERSION)_pastix_cuda: $(OCCXMAIN) ccx_$(VERSION).a $(PASTIX_STATIC_LIBS)
+	./date.pl; $(CC) $(CFLAGS) -c $(SCCXMAIN); \
+	$(FC) -Wall -O3 -o $@ $(OCCXMAIN) ccx_$(VERSION).a $(LIBS) -fdefault-integer-8
+
+ccx_$(VERSION).a: $(OCCXF) $(OCCXC) arpack_stubs.o
+	$(AR) vr $@ $?
+
+arpack_stubs.o: arpack_stubs.c
+	$(CC) $(CFLAGS) -c $<

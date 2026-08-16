@@ -1,0 +1,13 @@
+--- a/src/readnewmesh.c
++++ b/src/readnewmesh.c
+@@ -1,6 +1,9 @@
+ /* This patch ensures readnewmesh has a proper return statement
+    at the end of all control flow paths, fixing a compiler warning
+-   that becomes an error with -Werror on some platforms. */
++   that becomes an error with -Werror on some platforms.
++   
++   Source: conda-forge calculix-feedstock
++   Applies to: CalculiX 2.23+ */
+ 
+ /* Note: This is a placeholder patch file. The actual patch content
+    must be generated against the specific CalculiX version's source.

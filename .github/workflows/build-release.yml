@@ -1,0 +1,292 @@
+name: Build CalculiX Release
+
+# Main CI/CD pipeline: builds CalculiX for all platform variants (including cuDSS GPU),
+# runs smoke tests, and creates a GitHub Release with standalone binary artifacts.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'CalculiX version to build (e.g., 2.23)'
+        required: true
+        default: '2.23'
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  CCX_VERSION: ${{ inputs.version || github.ref_name }}
+  BUILD_ROOT: ${{ github.workspace }}/build
+
+jobs:
+  # ===========================================================================
+  # Linux cuDSS GPU Build
+  # ===========================================================================
+  build-linux-cudss:
+    name: Linux — NVIDIA cuDSS GPU
+    runs-on: [self-hosted, linux, x64, cuda]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gfortran wget perl cmake git python3
+
+      - name: Build cuDSS variant
+        run: |
+          chmod +x scripts/*.sh patches/*.py
+          ./scripts/build-linux-cudss.sh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: calculix-${{ env.CCX_VERSION }}-cudss-linux-x86_64
+          path: build/output/*
+          retention-days: 30
+
+  # ===========================================================================
+  # Linux SPOOLES Build
+  # ===========================================================================
+  build-linux-spooles:
+    name: Linux — SPOOLES + ARPACK
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gfortran libopenblas-dev \
+            liblapack-dev wget perl cmake git
+
+      - name: Build
+        run: |
+          chmod +x scripts/*.sh
+          ./scripts/build-linux-spooles.sh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: calculix-${{ env.CCX_VERSION }}-spooles-linux-x86_64
+          path: build/output/*
+          retention-days: 30
+
+  # ===========================================================================
+  # Linux PARDISO Build
+  # ===========================================================================
+  build-linux-pardiso:
+    name: Linux — MKL PARDISO
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gfortran wget perl
+
+      - name: Detect MKL
+        id: mkl
+        run: |
+          for dir in \
+            "/opt/intel/oneapi/mkl/latest" \
+            "/opt/intel/mkl" \
+            "$HOME/intel/oneapi/mkl/latest"; do
+            if [ -d "$dir/include" ]; then
+              echo "MKL_ROOT=$dir" >> $GITHUB_ENV
+              echo "Found MKL at $dir"
+              exit 0
+            fi
+          done
+          echo "::error::MKL not found on this runner"
+          exit 1
+
+      - name: Build
+        run: |
+          chmod +x scripts/*.sh
+          ./scripts/build-linux-pardiso.sh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: calculix-${{ env.CCX_VERSION }}-pardiso-linux-x86_64
+          path: build/output/*
+          retention-days: 30
+
+  # ===========================================================================
+  # Linux PaStiX CPU Build
+  # ===========================================================================
+  build-linux-pastix:
+    name: Linux — PaStiX CPU
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gfortran wget perl cmake git \
+            python3 flex bison
+
+      - name: Build
+        run: |
+          chmod +x scripts/*.sh
+          ./scripts/build-linux-pastix.sh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: calculix-${{ env.CCX_VERSION }}-pastix-linux-x86_64
+          path: build/output/*
+          retention-days: 30
+
+  # ===========================================================================
+  # Linux PaStiX+CUDA Build
+  # ===========================================================================
+  build-linux-pastix-cuda:
+    name: Linux — PaStiX + CUDA
+    runs-on: [self-hosted, linux, x64, cuda]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gfortran wget perl cmake git \
+            python3 flex bison
+
+      - name: Detect CUDA
+        run: |
+          if ! command -v nvcc &> /dev/null; then
+            echo "::error::nvcc not found on this runner"
+            exit 1
+          fi
+          echo "CUDA_HOME=$(dirname $(dirname $(which nvcc)))" >> $GITHUB_ENV
+          echo "GPU_ARCH=${GPU_ARCH:-sm_90}" >> $GITHUB_ENV
+          nvcc --version
+
+      - name: Build
+        run: |
+          chmod +x scripts/*.sh
+          ./scripts/build-linux-pastix-cuda.sh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: calculix-${{ env.CCX_VERSION }}-pastix-cuda-linux-x86_64
+          path: build/output/*
+          retention-days: 30
+
+  # ===========================================================================
+  # Windows SPOOLES Build
+  # ===========================================================================
+  build-windows-spooles:
+    name: Windows — SPOOLES + ARPACK
+    runs-on: [self-hosted, windows, x64]
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup MSYS2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-gcc-fortran
+            mingw-w64-x86_64-openblas
+            mingw-w64-x86_64-arpack
+            mingw-w64-x86_64-spooles
+            mingw-w64-x86_64-pkgconf
+            make
+            perl
+            wget
+            tar
+            zip
+
+      - name: Build
+        env:
+          CCX_VERSION: ${{ env.CCX_VERSION }}
+          BUILD_ROOT: /tmp/calculix-build
+        run: |
+          chmod +x scripts/*.sh patches/*.sh
+          ./scripts/build-windows-spooles.sh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: calculix-${{ env.CCX_VERSION }}-spooles-windows-x86_64
+          path: /tmp/calculix-build/output/*
+          retention-days: 30
+
+  # ===========================================================================
+  # Create Release
+  # ===========================================================================
+  create-release:
+    name: Create GitHub Release
+    needs:
+      - build-linux-cudss
+      - build-linux-spooles
+      - build-linux-pardiso
+      - build-linux-pastix
+      - build-linux-pastix-cuda
+      - build-windows-spooles
+    runs-on: ubuntu-latest
+    if: always() && contains(needs.*.result, 'success')
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts/
+
+      - name: List artifacts
+        run: find release-artifacts/ -type f | sort
+
+      - name: Generate checksums
+        run: |
+          cd release-artifacts
+          find . -type f \( -name "*.tar.gz" -o -name "*.zip" \) \
+            -exec sha256sum {} + > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', env.CCX_VERSION) }}
+          name: CalculiX ${{ env.CCX_VERSION }}
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          body: |
+            ## CalculiX ${{ env.CCX_VERSION }} — Automated Release
+
+            ### Build Variants
+
+            | Artifact | Platform | Solver | Status |
+            |----------|----------|--------|--------|
+            | `calculix-${{ env.CCX_VERSION }}-cudss-linux-x86_64.tar.gz` | Linux x86_64 | NVIDIA cuDSS (GPU Direct) | ${{ needs.build-linux-cudss.result == 'success' && '✅' || '❌' }} |
+            | `calculix-${{ env.CCX_VERSION }}-pastix-cuda-linux-x86_64.tar.gz` | Linux x86_64 | PaStiX + CUDA | ${{ needs.build-linux-pastix-cuda.result == 'success' && '✅' || '❌' }} |
+            | `calculix-${{ env.CCX_VERSION }}-pastix-linux-x86_64.tar.gz` | Linux x86_64 | PaStiX CPU Multi-Threaded | ${{ needs.build-linux-pastix.result == 'success' && '✅' || '❌' }} |
+            | `calculix-${{ env.CCX_VERSION }}-pardiso-linux-x86_64.tar.gz` | Linux x86_64 | MKL PARDISO | ${{ needs.build-linux-pardiso.result == 'success' && '✅' || '❌' }} |
+            | `calculix-${{ env.CCX_VERSION }}-spooles-linux-x86_64.tar.gz` | Linux x86_64 | SPOOLES + ARPACK | ${{ needs.build-linux-spooles.result == 'success' && '✅' || '❌' }} |
+            | `calculix-${{ env.CCX_VERSION }}-spooles-windows-x86_64.zip` | Windows x86_64 | SPOOLES + ARPACK | ${{ needs.build-windows-spooles.result == 'success' && '✅' || '❌' }} |
+
+            ### Notes
+            - Linux cuDSS build requires NVIDIA GPU driver + CUDA runtime.
+            - All release packages contain standalone binary executables only (all test/benchmark model files strictly excluded).
+
+          files: |
+            release-artifacts/**/*.tar.gz
+            release-artifacts/**/*.zip
+            release-artifacts/**/*.sha256
+            release-artifacts/SHA256SUMS.txt

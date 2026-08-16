@@ -1,0 +1,54 @@
+# Makefile for CalculiX — Linux with Intel MKL PARDISO (high-performance CPU)
+# Placeholders (__XYZ__) are substituted by the build script at build time.
+
+AR ?= ar
+FC ?= gfortran
+CC ?= gcc
+
+# Compiler flags
+CFLAGS = -Wall -O3 -fopenmp -fpic \
+         -I __MKL_INCLUDE__ \
+         -DARCH=Linux -DMATRIXSTORAGE -DINTSIZE64 -DPARDISO -DMKL_ILP64 -DNETWORKOUT -DUSE_MT=1
+
+FFLAGS = -Wall -O3 -fopenmp -fpic -fdefault-integer-8
+
+.c.o :
+	$(CC) $(CFLAGS) -c $<
+.f.o :
+	$(FC) $(FFLAGS) -c $<
+
+include Makefile.inc
+
+VERSION ?= 2.23
+SCCXMAIN = ccx_$(VERSION).c
+
+OCCXF = $(SCCXF:.f=.o)
+OCCXC = $(SCCXC:.c=.o)
+OCCXMAIN = $(SCCXMAIN:.c=.o)
+
+# MKL ILP64 static libraries
+MKL_STATIC_LIBS = \
+    __MKL_LIB_DIR__/libmkl_intel_ilp64.a \
+    __MKL_LIB_DIR__/libmkl_gnu_thread.a \
+    __MKL_LIB_DIR__/libmkl_core.a
+
+MKL_LINK_FLAGS = \
+    -Wl,--start-group \
+    __MKL_LIB_DIR__/libmkl_intel_ilp64.a \
+    __MKL_LIB_DIR__/libmkl_gnu_thread.a \
+    __MKL_LIB_DIR__/libmkl_core.a \
+    -Wl,--end-group \
+    -lgomp -lpthread -lm -ldl
+
+LIBS = $(MKL_LINK_FLAGS)
+
+# Target
+ccx_$(VERSION)_pardiso: $(OCCXMAIN) ccx_$(VERSION).a $(MKL_STATIC_LIBS)
+	./date.pl; $(CC) $(CFLAGS) -c $(SCCXMAIN); \
+	$(FC) -Wall -O3 -fopenmp -o $@ $(OCCXMAIN) ccx_$(VERSION).a $(LIBS) -fdefault-integer-8
+
+ccx_$(VERSION).a: $(OCCXF) $(OCCXC) arpack_stubs.o
+	$(AR) vr $@ $?
+
+arpack_stubs.o: arpack_stubs.c
+	$(CC) $(CFLAGS) -c $<

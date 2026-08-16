@@ -1,0 +1,104 @@
+name: Check Upstream CalculiX Release
+
+# Runs daily at 08:00 UTC to check for new CalculiX releases.
+# If a new version is found, it updates version.txt and triggers the build pipeline.
+
+on:
+  schedule:
+    - cron: '0 8 * * *'  # Daily at 08:00 UTC
+  workflow_dispatch:       # Allow manual trigger for testing
+
+permissions:
+  contents: write
+
+jobs:
+  check-version:
+    runs-on: ubuntu-latest
+    outputs:
+      new_version: ${{ steps.check.outputs.new_version }}
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check for new upstream release
+        id: check
+        run: |
+          # Get the latest release/tag from the upstream CalculiX GitHub repo
+          echo "Checking upstream CalculiX repository..."
+          
+          # Method 1: Check GitHub releases API
+          LATEST_TAG=$(curl -sL \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/Dhondtguido/CalculiX/releases/latest \
+            | jq -r ".tag_name // empty" 2>/dev/null)
+          
+          # Method 2: If no GitHub releases, check tags
+          if [ -z "$LATEST_TAG" ]; then
+            LATEST_TAG=$(curl -sL \
+              -H "Accept: application/vnd.github+json" \
+              https://api.github.com/repos/Dhondtguido/CalculiX/tags \
+              | jq -r ".[0].name // empty" 2>/dev/null)
+          fi
+          
+          # Method 3: Check the CalculiX website for the latest version
+          if [ -z "$LATEST_TAG" ]; then
+            echo "No GitHub tags found, checking calculix.de..."
+            # Try to find version from the download page
+            LATEST_TAG=$(curl -sL http://www.calculix.de/ \
+              | grep -oP 'ccx_\K[0-9]+\.[0-9]+' \
+              | sort -V | tail -1)
+          fi
+          
+          # Strip any 'v' prefix if present
+          LATEST_VERSION="${LATEST_TAG#v}"
+          
+          if [ -z "$LATEST_VERSION" ]; then
+            echo "::warning::Could not determine latest CalculiX version"
+            echo "new_version=false" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+          
+          echo "Latest upstream version: $LATEST_VERSION"
+          
+          # Compare with stored version
+          STORED_VERSION=$(cat version.txt | tr -d '[:space:]')
+          echo "Stored version: $STORED_VERSION"
+          
+          if [ "$LATEST_VERSION" != "$STORED_VERSION" ]; then
+            echo "🎉 New version detected: $LATEST_VERSION (was $STORED_VERSION)"
+            echo "new_version=true" >> $GITHUB_OUTPUT
+            echo "version=$LATEST_VERSION" >> $GITHUB_OUTPUT
+          else
+            echo "No new version (current: $STORED_VERSION)"
+            echo "new_version=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Update version file
+        if: steps.check.outputs.new_version == 'true'
+        run: |
+          echo "${{ steps.check.outputs.version }}" > version.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add version.txt
+          git commit -m "chore: update CalculiX version to ${{ steps.check.outputs.version }}"
+          git push
+
+  trigger-build:
+    needs: check-version
+    if: needs.check-version.outputs.new_version == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger build pipeline
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.actions.createWorkflowDispatch({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: 'build-release.yml',
+              ref: 'main',
+              inputs: {
+                version: '${{ needs.check-version.outputs.version }}'
+              }
+            });
+            console.log('Build pipeline triggered for version ${{ needs.check-version.outputs.version }}');

@@ -1,0 +1,44 @@
+# Build and Intermediate Objects
+*.o
+*.a
+*.so
+*.so.*
+*.dylib
+*.dll
+*.exe
+*.exp
+*.lib
+
+# CalculiX Output / Mesh / Results
+*.frd
+*.sta
+*.cvg
+*.12d
+*.dat
+*.rout
+*.fvd
+*.nam.tmp
+*.msh.tmp
+vessel*
+temperature*
+
+# Python cache & environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+env/
+venv/
+
+# Logs & Temporary Files
+*.log
+*.tmp
+build_log.txt
+*.swp
+*.swo
+.DS_Store
+
+# Benchmark Large Generated Meshes
+benchmarks/large_cube_*
+benchmarks/*.inp.tmp
+benchmarks/output/

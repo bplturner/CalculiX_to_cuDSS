@@ -1,0 +1,50 @@
+# Makefile for CalculiX — Windows (MinGW/MSYS2) with SPOOLES + ARPACK
+# This Makefile is designed for the MSYS2 MinGW64 environment on Windows.
+# Variables are set by the build script via environment or sed substitution.
+
+AR ?= ar
+FC ?= gfortran
+CC ?= gcc
+
+# Directories (set by build script)
+SPOOLES_DIR ?= /mingw64/include/spooles
+ARPACK_DIR  ?= /mingw64
+
+# Note: -DARCH="Linux" is intentional — CalculiX uses this string internally
+# for code paths that apply to all Unix-like/POSIX environments.
+# On MinGW, this is correct because MinGW provides POSIX compatibility.
+CFLAGS = -Wall -O3 -fopenmp \
+         -I $(SPOOLES_DIR) \
+         -DARCH="Linux" -DSPOOLES -DARPACK -DMATRIXSTORAGE -DUSE_MT=1
+
+FFLAGS = -Wall -O3 -fopenmp -fallow-argument-mismatch
+
+.c.o :
+	$(CC) $(CFLAGS) -c $<
+.f.o :
+	$(FC) $(FFLAGS) -c $<
+
+include Makefile.inc
+
+VERSION ?= 2.23
+SCCXMAIN = ccx_$(VERSION).c
+
+OCCXF = $(SCCXF:.f=.o)
+OCCXC = $(SCCXC:.c=.o)
+OCCXMAIN = $(SCCXMAIN:.c=.o)
+
+# Libraries
+SPOOLES_LIBS = $(SPOOLES_DIR)/../lib/libspooles.a
+ARPACK_LIBS  = -larpack -lopenblas -llapack
+
+LIBS = $(SPOOLES_LIBS) \
+       $(ARPACK_LIBS) \
+       -lpthread -lm -lws2_32
+
+# Target
+ccx_$(VERSION).exe: $(OCCXMAIN) ccx_$(VERSION).a
+	./date.pl; $(CC) $(CFLAGS) -c $(SCCXMAIN); \
+	$(FC) -Wall -O3 -fopenmp -o $@ $(OCCXMAIN) ccx_$(VERSION).a $(LIBS)
+
+ccx_$(VERSION).a: $(OCCXF) $(OCCXC)
+	$(AR) vr $@ $?

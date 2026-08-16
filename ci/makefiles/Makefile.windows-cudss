@@ -1,0 +1,39 @@
+# Makefile for CalculiX with NVIDIA cuDSS GPU Solver on Windows (MSYS2 MinGW64 / MSVC)
+
+CFLAGS = -Wall -O3 -fopenmp -DARCH="Windows" -DCUDSS -DARPACK -DMATRIXSTORAGE -DUSE_MT=1
+FFLAGS = -Wall -O3 -fopenmp
+
+CUDA_PATH ?= $(CUDA_PATH)
+CUDSS_PATH ?= $(CUDSS_PATH)
+
+INCLUDES = \
+	-I. \
+	-I"$(CUDA_PATH)/include" \
+	-I"$(CUDSS_PATH)/include"
+
+LIBS = \
+	"$(CUDSS_PATH)/lib/x64/cudss.lib" \
+	"$(CUDA_PATH)/lib/x64/cudart.lib" \
+	"$(CUDA_PATH)/lib/x64/cublas.lib" \
+	"$(CUDA_PATH)/lib/x64/cublasLt.lib" \
+	-lopenblas \
+	-lpthread \
+	-lm
+
+include Makefile.inc
+
+SCCX = ccx_$(VERSION).c
+
+all: ccx_$(VERSION)_cudss.exe
+
+ccx_$(VERSION)_cudss.exe: $(OCCXMAIN) ccx_$(VERSION).a cudss_solver.o
+	gfortran $(FFLAGS) -o $@ $(OCCXMAIN) ccx_$(VERSION).a cudss_solver.o $(LIBS)
+
+cudss_solver.o: cudss_solver.c
+	gcc $(CFLAGS) $(INCLUDES) -c cudss_solver.c
+
+%.o: %.c
+	gcc $(CFLAGS) $(INCLUDES) -c $<
+
+%.o: %.f
+	gfortran $(FFLAGS) -c $<

@@ -1,0 +1,176 @@
+name: Manual Build (Testing)
+
+# Manual trigger for testing individual build variants without creating a release.
+# Useful for debugging build issues on specific platforms.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'CalculiX version to build'
+        required: true
+        default: '2.23'
+        type: string
+      variant:
+        description: 'Build variant to run'
+        required: true
+        type: choice
+        options:
+          - linux-cudss
+          - linux-spooles
+          - linux-pardiso
+          - linux-pastix
+          - linux-pastix-cuda
+          - windows-spooles
+          - all
+
+env:
+  CCX_VERSION: ${{ inputs.version }}
+  BUILD_ROOT: ${{ github.workspace }}/build
+
+jobs:
+  build-linux-cudss:
+    name: Linux — NVIDIA cuDSS GPU
+    if: inputs.variant == 'linux-cudss' || inputs.variant == 'all'
+    runs-on: [self-hosted, linux, x64, cuda]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gfortran wget perl cmake git python3
+      - name: Build
+        run: |
+          chmod +x scripts/*.sh patches/*.py
+          ./scripts/build-linux-cudss.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-calculix-${{ inputs.version }}-cudss-linux
+          path: build/output/*
+
+  build-linux-spooles:
+    name: Linux — SPOOLES
+    if: inputs.variant == 'linux-spooles' || inputs.variant == 'all'
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gfortran libopenblas-dev \
+            liblapack-dev wget perl cmake git
+      - name: Build
+        run: |
+          chmod +x scripts/*.sh
+          ./scripts/build-linux-spooles.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-calculix-${{ inputs.version }}-spooles-linux
+          path: build/output/*
+
+  build-linux-pardiso:
+    name: Linux — PARDISO
+    if: inputs.variant == 'linux-pardiso' || inputs.variant == 'all'
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gfortran wget perl
+      - name: Detect MKL
+        run: |
+          for dir in "/opt/intel/oneapi/mkl/latest" "/opt/intel/mkl" "$HOME/intel/oneapi/mkl/latest"; do
+            if [ -d "$dir/include" ]; then
+              echo "MKL_ROOT=$dir" >> $GITHUB_ENV
+              exit 0
+            fi
+          done
+          echo "::error::MKL not found"
+          exit 1
+      - name: Build
+        run: |
+          chmod +x scripts/*.sh
+          ./scripts/build-linux-pardiso.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-calculix-${{ inputs.version }}-pardiso-linux
+          path: build/output/*
+
+  build-linux-pastix:
+    name: Linux — PaStiX CPU
+    if: inputs.variant == 'linux-pastix' || inputs.variant == 'all'
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gfortran wget perl cmake git \
+            python3 flex bison
+      - name: Build
+        run: |
+          chmod +x scripts/*.sh
+          ./scripts/build-linux-pastix.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-calculix-${{ inputs.version }}-pastix-linux
+          path: build/output/*
+
+  build-linux-pastix-cuda:
+    name: Linux — PaStiX+CUDA
+    if: inputs.variant == 'linux-pastix-cuda' || inputs.variant == 'all'
+    runs-on: [self-hosted, linux, x64, cuda]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gfortran wget perl cmake git \
+            python3 flex bison
+      - name: Detect CUDA
+        run: |
+          echo "CUDA_HOME=$(dirname $(dirname $(which nvcc)))" >> $GITHUB_ENV
+          echo "GPU_ARCH=${GPU_ARCH:-sm_90}" >> $GITHUB_ENV
+      - name: Build
+        run: |
+          chmod +x scripts/*.sh
+          ./scripts/build-linux-pastix-cuda.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-calculix-${{ inputs.version }}-pastix-cuda-linux
+          path: build/output/*
+
+  build-windows-spooles:
+    name: Windows — SPOOLES
+    if: inputs.variant == 'windows-spooles' || inputs.variant == 'all'
+    runs-on: [self-hosted, windows, x64]
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup MSYS2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-gcc-fortran
+            mingw-w64-x86_64-openblas
+            mingw-w64-x86_64-arpack
+            mingw-w64-x86_64-spooles
+            mingw-w64-x86_64-pkgconf
+            make perl wget tar zip
+      - name: Build
+        env:
+          CCX_VERSION: ${{ inputs.version }}
+          BUILD_ROOT: /tmp/calculix-build
+        run: |
+          chmod +x scripts/*.sh patches/*.sh
+          ./scripts/build-windows-spooles.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-calculix-${{ inputs.version }}-spooles-windows
+          path: /tmp/calculix-build/output/*

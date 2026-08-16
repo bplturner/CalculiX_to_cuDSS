@@ -1,0 +1,49 @@
+# Makefile for CalculiX — Linux with SPOOLES + ARPACK (standard portable build)
+# Variables are set by the build script via environment or sed substitution.
+
+AR ?= ar
+FC ?= gfortran
+CC ?= gcc
+
+# Directories (set by build script)
+SPOOLES_DIR ?= /usr/local/SPOOLES.2.2
+ARPACK_DIR  ?= /usr/local/arpack-ng
+
+CFLAGS = -Wall -O3 -fopenmp \
+         -I $(SPOOLES_DIR) \
+         -DARCH="Linux" -DSPOOLES -DARPACK -DMATRIXSTORAGE -DUSE_MT=1
+
+FFLAGS = -Wall -O3 -fopenmp
+
+.c.o :
+	$(CC) $(CFLAGS) -c $<
+.f.o :
+	$(FC) $(FFLAGS) -c $<
+
+include Makefile.inc
+
+VERSION ?= 2.23
+SCCXMAIN = ccx_$(VERSION).c
+
+OCCXF = $(SCCXF:.f=.o)
+OCCXC = $(SCCXC:.c=.o)
+OCCXMAIN = $(SCCXMAIN:.c=.o)
+
+# Libraries
+SPOOLES_LIBS = $(SPOOLES_DIR)/MT/src/spoolesMT.a $(SPOOLES_DIR)/spooles.a
+ARPACK_LIBS  = $(ARPACK_DIR)/lib/libarpack.a
+
+BLAS_LIBS ?= -lblas -llapack
+
+LIBS = $(SPOOLES_LIBS) \
+       $(ARPACK_LIBS) \
+       $(BLAS_LIBS) \
+       -lpthread -lm
+
+# Target
+ccx_$(VERSION): $(OCCXMAIN) ccx_$(VERSION).a $(SPOOLES_LIBS)
+	./date.pl; $(CC) $(CFLAGS) -c $(SCCXMAIN); \
+	$(FC) -Wall -O3 -fopenmp -o $@ $(OCCXMAIN) ccx_$(VERSION).a $(LIBS)
+
+ccx_$(VERSION).a: $(OCCXF) $(OCCXC)
+	$(AR) vr $@ $?

@@ -1,0 +1,61 @@
+# Makefile for CalculiX 2.23 with cuDSS GPU solver (Linux x86_64)
+
+VERSION ?= 2.23
+
+AR ?= ar
+CC ?= gcc
+FC ?= gfortran
+
+# Default paths (can be overridden via environment variables)
+CUDSS_INCLUDE ?= /home/exx/.local/lib/python3.10/site-packages/nvidia/cu13/include
+CUDSS_LIB_DIR ?= /home/exx/.local/lib/python3.10/site-packages/nvidia/cu13/lib
+CUDA_INCLUDE  ?= /usr/local/cuda-13.0/include
+CUDA_LIB_DIR  ?= /usr/local/cuda-13.0/lib64
+MKL_INCLUDE   ?= /opt/intel/oneapi/mkl/2025.1/include
+MKL_LIB_DIR   ?= /opt/intel/oneapi/mkl/2025.1/lib
+
+# Includes & Flags
+INCLUDES = -I. -I$(CUDSS_INCLUDE) -I$(CUDA_INCLUDE) -I$(MKL_INCLUDE)
+
+CFLAGS = -O3 -Wall -fopenmp -fpic -DARCH="Linux" -DMATRIXSTORAGE -DINTSIZE64 -DCUDSS -DMKL_ILP64 -DNETWORKOUT -DUSE_MT=1 $(INCLUDES)
+FFLAGS = -O3 -Wall -fopenmp -fpic -fdefault-integer-8
+
+.c.o:
+	$(CC) $(CFLAGS) -c $< -o $@
+
+.f.o:
+	$(FC) $(FFLAGS) -c $< -o $@
+
+include Makefile.inc
+
+SCCXMAIN = ccx_$(VERSION).c
+OCCXF = $(SCCXF:.f=.o)
+OCCXC = $(SCCXC:.c=.o)
+OCCXMAIN = $(SCCXMAIN:.c=.o)
+CUDSS_OBJ = cudss_solver.o arpack_stubs.o
+
+# Libraries
+LIBS = -L$(CUDSS_LIB_DIR) -l:libcudss.so.0 -Wl,-rpath,$(CUDSS_LIB_DIR) \
+       -L$(CUDA_LIB_DIR) -lcudart -Wl,-rpath,$(CUDA_LIB_DIR) \
+       -Wl,--start-group \
+       $(MKL_LIB_DIR)/libmkl_intel_ilp64.a \
+       $(MKL_LIB_DIR)/libmkl_gnu_thread.a \
+       $(MKL_LIB_DIR)/libmkl_core.a \
+       -Wl,--end-group \
+       -lgomp -lpthread -lm -ldl
+
+# Target binary name
+TARGET = ccx_$(VERSION)_cudss
+
+all: $(TARGET)
+
+$(TARGET): $(OCCXMAIN) ccx_$(VERSION).a $(CUDSS_OBJ)
+	./date.pl 2>/dev/null || true
+	$(CC) $(CFLAGS) -c $(SCCXMAIN)
+	$(FC) $(FFLAGS) -o $@ $(OCCXMAIN) ccx_$(VERSION).a $(CUDSS_OBJ) $(LIBS)
+
+ccx_$(VERSION).a: $(OCCXF) $(OCCXC)
+	$(AR) vr $@ $?
+
+clean:
+	rm -f *.o ccx_$(VERSION).a $(TARGET)
